@@ -199,6 +199,10 @@
       #remotePeerRow.hidden {
         display: none;
       }
+      #remoteControllerScreen { display: none; }
+      body.remote-client #mainApp,
+      body.remote-client #presentationScreen { display: none !important; }
+      body.remote-client #remoteControllerScreen { display: block; }
     </style>
   </head>
 
@@ -864,6 +868,18 @@
       </footer>
     </div>
 
+    <div id="remoteControllerScreen" class="min-h-screen max-w-5xl mx-auto px-4 py-5 sm:px-6">
+      <header class="panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4"><div><p class="text-xs uppercase tracking-[.2em] text-sky-400 font-semibold">Competition Timer</p><h1 id="remoteEventTitle" class="text-xl font-bold mt-1">Menunggu sesi...</h1><p class="text-xs text-slate-400 mt-1 flex items-center gap-2"><span id="remoteConnectionDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span><span id="remoteConnectionLabel">DISCONNECTED</span></p></div><button onclick="disconnectClient()" class="panel rounded-lg px-4 py-3 text-sm font-semibold">PUTUSKAN KONEKSI</button></header>
+      <main class="grid md:grid-cols-2 gap-4 mt-4">
+        <section class="panel rounded-2xl p-5 md:col-span-2"><div class="flex flex-wrap justify-between gap-3"><div><h2 id="remoteCategoryTitle" class="font-bold text-lg">Kategori</h2><p id="remoteCategoryDetail" class="text-sm text-slate-400 mt-1"></p></div><div class="text-right"><span id="remoteTimerStatus" class="inline-block px-3 py-1 rounded-full text-xs bg-slate-700">SIAP</span><p id="remoteRemaining" class="text-sm text-slate-300 mt-2">Sisa --:--</p></div></div><p id="remoteDurationSummary" class="text-xs text-slate-500 mt-2"></p><div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5"><button onclick="startTimer()" class="col-span-2 bg-sky-500 text-slate-950 font-bold rounded-xl py-4">▶ MULAI / LANJUTKAN</button><button onclick="pauseTimer()" class="panel rounded-xl py-4 font-semibold">Ⅱ JEDA</button><button onclick="resetTimer()" class="panel rounded-xl py-4 font-semibold">↻ RESET</button></div></section>
+        <section class="panel rounded-2xl p-5"><h2 class="font-bold">Kategori / Sesi</h2><div id="remoteCategoryControls" class="grid grid-cols-2 gap-2 mt-4"></div></section>
+        <section class="panel rounded-2xl p-5"><h2 class="font-bold">Atur Durasi</h2><div class="grid grid-cols-3 gap-2 mt-3"><select id="remoteSettingCategory" onchange="syncRemoteDurationFields()" class="connection-input col-span-3"></select><label class="text-xs text-slate-400">Menit<input id="remoteMinutes" class="connection-input mt-1" type="number" min="0" max="180"></label><label class="text-xs text-slate-400">Detik<input id="remoteSeconds" class="connection-input mt-1" type="number" min="0" max="59"></label><button onclick="saveRemoteDuration()" class="bg-sky-500 text-slate-950 font-bold rounded-lg mt-5 px-2">SIMPAN DURASI</button></div><p id="remoteDurationNote" class="text-xs text-slate-500 mt-2"></p></section>
+        <section class="panel rounded-2xl p-5 md:col-span-2"><h2 class="font-bold">Template Kegiatan</h2><label class="block text-xs text-slate-400 mt-3">Nama acara<input id="remoteEventInput" class="connection-input mt-1" maxlength="100"></label><div id="remoteTemplateFields" class="grid sm:grid-cols-2 gap-3 mt-3"></div><button onclick="saveRemoteTemplate()" class="bg-sky-500 text-slate-950 font-bold rounded-lg px-4 py-3 mt-4 w-full sm:w-auto">SIMPAN TEMPLATE</button></section>
+        <section class="panel rounded-2xl p-5"><h2 class="font-bold">Alarm & Suara</h2><div class="flex gap-2 mt-4"><button id="remoteSoundBtn" onclick="toggleSound()" class="panel rounded-lg px-4 py-3 font-semibold">SOUND ON</button><button id="remoteStopAlarm" onclick="stopAlarm()" disabled class="bg-red-500/15 border border-red-500/30 text-red-300 rounded-lg px-4 py-3 font-semibold">MATIKAN ALARM</button></div><p id="remoteAlarmState" class="text-xs text-slate-500 mt-3">Alarm nonaktif</p></section>
+        <section class="panel rounded-2xl p-5"><h2 class="font-bold">Mode Presentasi Server</h2><p id="remotePresentationState" class="text-sm text-slate-400 mt-2">Tidak aktif</p><div class="grid grid-cols-2 gap-2 mt-4"><button onclick="togglePresentation()" class="bg-sky-500 text-slate-950 font-bold rounded-lg p-3">AKTIFKAN</button><button onclick="exitPresentation()" class="panel rounded-lg p-3 font-semibold">KELUAR</button></div></section>
+      </main>
+    </div>
+
     <!-- =================================
        CLEAN PRESENTATION SCREEN
   ================================== -->
@@ -978,6 +994,9 @@
       let applyingRemoteState = false;
       let lastRemoteTemplateSignature = null;
       let lastRemoteSettingsSignature = null;
+      let lastRemoteDashboardTemplate = null;
+      let lastRemoteDashboardSettings = null;
+      let lastRemoteDashboardCategories = null;
       const SESSION_STORAGE_KEY = "competitionTimer.session.v1";
 
       let currentCategory = 0;
@@ -1140,6 +1159,8 @@
             (connected ? "bg-emerald-400" : "bg-slate-500");
         }
         if ($("connectionGateStatus") && message) setGateStatus(message);
+        if ($("remoteConnectionLabel")) $("remoteConnectionLabel").textContent = connected ? "CONNECTED" : "DISCONNECTED";
+        if ($("remoteConnectionDot")) $("remoteConnectionDot").className = "w-2.5 h-2.5 rounded-full " + (connected ? "bg-emerald-400" : "bg-slate-500");
       }
 
       function updateRemotePanel() {
@@ -1168,6 +1189,7 @@
       }
 
       function openConnectionGate() {
+        document.body.classList.remove("remote-client");
         $("connectionGate").classList.remove("hidden");
         setGateStatus(
           connectionMode === "host" && peer?.id
@@ -1206,6 +1228,7 @@
       function useLocalMode() {
         closePeerConnection();
         connectionMode = "local";
+        document.body.classList.remove("remote-client");
         setRemoteStatus(
           "Mode lokal aktif. Timer hanya berjalan di browser ini.",
           false,
@@ -1230,6 +1253,17 @@
         );
         updateRemotePanel();
         hideConnectionGate();
+      }
+
+      function disconnectClient() {
+        if (connectionMode !== "client") return;
+        if (remoteConnection) { try { remoteConnection.close(); } catch (_) {} remoteConnection = null; }
+        if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
+        connectionMode = "local";
+        clearInterval(timerInterval); timerInterval = null; endTime = null;
+        document.body.classList.remove("remote-client", "presentation-mode");
+        setRemoteStatus("Koneksi client diputus. Sesi server tetap berjalan.", false);
+        openConnectionGate();
       }
 
       function startHostMode() {
@@ -1345,6 +1379,7 @@
           });
           remoteConnection.on("open", () => {
             remoteConnection.send({ type: "request-state" });
+            document.body.classList.add("remote-client");
             setRemoteStatus(
               "Terhubung ke server. Kontrol pada layar ini akan diteruskan ke server.",
               true,
@@ -1353,6 +1388,8 @@
           });
           remoteConnection.on("data", handleClientPacket);
           remoteConnection.on("close", () => {
+            document.body.classList.remove("remote-client");
+            openConnectionGate();
             setRemoteStatus(
               "Koneksi ke server terputus. Buka Kelola Mode / Koneksi untuk menyambungkan ulang.",
               false,
@@ -1562,9 +1599,11 @@
         soundEnabled = Boolean(state.soundEnabled);
         alarmActive = Boolean(state.alarmActive);
         presentationMode = Boolean(state.presentationMode);
-        document.body.classList.toggle("presentation-mode", presentationMode);
+        if (connectionMode !== "client") document.body.classList.toggle("presentation-mode", presentationMode);
 
-        if (running && remainingTime > 0) {
+        if (connectionMode === "client") {
+          clearInterval(timerInterval); timerInterval = null; endTime = null;
+        } else if (running && remainingTime > 0) {
           endTime = Date.now() + remainingTime * 1000;
           if (!timerInterval) timerInterval = setInterval(tickTimer, 100);
         } else {
@@ -1601,7 +1640,65 @@
         );
         updateDisplay();
         updateButtons();
+        updateRemoteDashboard(state.status || "SIAP");
         applyingRemoteState = false;
+      }
+
+      function updateRemoteDashboard(status) {
+        if (!$('remoteControllerScreen')) return;
+        const category = categories[currentCategory];
+        $('remoteEventTitle').textContent = eventTitle;
+        $('remoteCategoryTitle').textContent = category.name;
+        $('remoteCategoryDetail').textContent = category.detail || "Tanpa keterangan tambahan";
+        $('remoteDurationSummary').textContent = "Alokasi " + getDurationText(category.duration);
+        $('remoteRemaining').textContent = "Sisa " + formatTime(remainingTime);
+        $('remoteTimerStatus').textContent = status;
+        $('remoteTimerStatus').className = "inline-block px-3 py-1 rounded-full text-xs " + (status === "BERJALAN" ? "bg-emerald-500/15 text-emerald-400" : status === "JEDA" ? "bg-amber-500/15 text-amber-400" : status === "SELESAI" ? "bg-red-500/15 text-red-400" : "bg-slate-700 text-slate-300");
+        $('remoteSoundBtn').textContent = soundEnabled ? "SOUND ON" : "SOUND OFF";
+        $('remoteStopAlarm').disabled = !alarmActive;
+        $('remoteAlarmState').textContent = alarmActive ? "⚠ ALARM AKTIF DI SERVER" : "Alarm nonaktif";
+        $('remotePresentationState').textContent = presentationMode ? "Presentasi aktif di layar server" : "Presentasi tidak aktif";
+        $('remoteDurationNote').textContent = running ? "Jeda timer server sebelum mengubah durasi." : "Durasi diterapkan di server.";
+        const templateSignature = JSON.stringify([eventTitle, categories.map(({name,detail}) => [name,detail])]);
+        const settingsSignature = JSON.stringify([currentCategory, categories.map(item => item.duration)]);
+        const categorySignature = JSON.stringify(categories.map(({name,detail,duration}) => [name,detail,duration]));
+        if (categorySignature !== lastRemoteDashboardCategories) {
+          $('remoteCategoryControls').innerHTML = categories.map((item, index) => `<button onclick="switchCategory(${index})" class="panel rounded-xl p-3 text-left"><span class="block text-sm font-semibold">${escapeHTML(item.name)}</span><span class="block text-xs text-slate-400 mt-1">${escapeHTML(item.detail || "Kategori "+(index+1))}</span><span class="block text-xs text-sky-400 mt-2">${formatTime(item.duration)}</span></button>`).join("");
+          lastRemoteDashboardCategories = categorySignature;
+        }
+        if (templateSignature !== lastRemoteDashboardTemplate) {
+          $('remoteEventInput').value = eventTitle;
+          $('remoteTemplateFields').innerHTML = categories.map((item,index) => `<div><label class="block text-xs text-slate-400">Kategori ${index+1} · Nama<input id="remoteTemplateName${index}" class="connection-input mt-1" maxlength="70" value="${escapeAttr(item.name)}"></label><input id="remoteTemplateDetail${index}" class="connection-input mt-2" maxlength="120" placeholder="Keterangan" value="${escapeAttr(item.detail)}"></div>`).join("");
+          lastRemoteDashboardTemplate = templateSignature;
+        }
+        const select = $('remoteSettingCategory');
+        if (settingsSignature !== lastRemoteDashboardSettings) {
+          const previous = Number(select.value);
+          select.innerHTML = categories.map((item,index) => `<option value="${index}">${escapeHTML(item.name)}</option>`).join("");
+          select.value = String(Number.isInteger(previous) && previous >= 0 && previous < categories.length ? previous : currentCategory);
+          const duration = categories[Number(select.value)]?.duration || category.duration;
+          $('remoteMinutes').value = Math.floor(duration / 60); $('remoteSeconds').value = duration % 60;
+          lastRemoteDashboardSettings = settingsSignature;
+        }
+        $('remoteCategoryControls').querySelectorAll('button').forEach((button,index) => button.classList.toggle('active-category', index === currentCategory));
+      }
+      function escapeHTML(value) { return String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+      function escapeAttr(value) { return escapeHTML(value); }
+      function syncRemoteDurationFields() {
+        const duration = categories[Number($('remoteSettingCategory').value)]?.duration;
+        if (!duration) return;
+        $('remoteMinutes').value = Math.floor(duration / 60);
+        $('remoteSeconds').value = duration % 60;
+      }
+      function saveRemoteDuration() {
+        const index = Number($('remoteSettingCategory').value), minutes = Number($('remoteMinutes').value), seconds = Number($('remoteSeconds').value);
+        if (running) { alert("Jeda timer server terlebih dahulu sebelum mengubah durasi."); return; }
+        if (!Number.isInteger(minutes) || !Number.isInteger(seconds) || minutes < 0 || minutes > 180 || seconds < 0 || seconds > 59 || minutes*60+seconds <= 0) { alert("Masukkan durasi yang valid."); return; }
+        routeClientCommand("saveDuration", {index, minutes, seconds});
+      }
+      function saveRemoteTemplate() {
+        if (running) { alert("Jeda timer server terlebih dahulu sebelum mengubah template."); return; }
+        routeClientCommand("saveTemplate", {eventTitle:$('remoteEventInput').value, categories:categories.map((item,index)=>({name:$('remoteTemplateName'+index).value,detail:$('remoteTemplateDetail'+index).value,duration:item.duration}))});
       }
 
       // =================================
