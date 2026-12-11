@@ -1,0 +1,1852 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#080d18" />
+    <title>Competition Timer</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: #080d18;
+        color: #f8fafc;
+        font-family: Inter, system-ui, sans-serif;
+      }
+
+      .panel {
+        background: #111b2b;
+        border: 1px solid rgba(148, 163, 184, 0.15);
+      }
+
+      .active-category {
+        border-color: #38bdf8 !important;
+        background: rgba(14, 165, 233, 0.12) !important;
+      }
+
+      .timer {
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.075em;
+      }
+
+      .progress-track {
+        background: #253148;
+      }
+
+      button:focus-visible {
+        outline: 2px solid #38bdf8;
+        outline-offset: 3px;
+      }
+
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      @keyframes pulse-red {
+        50% {
+          opacity: 0.4;
+        }
+      }
+
+      .expired {
+        color: #ef4444 !important;
+        animation: pulse-red 1s infinite;
+      }
+
+      /* =================================
+       PRESENTATION MODE
+    ================================= */
+
+      #presentationScreen {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: #080d18;
+        padding: 4vh 5vw;
+      }
+
+      body.presentation-mode {
+        overflow: hidden;
+      }
+
+      body.presentation-mode #mainApp {
+        display: none !important;
+      }
+
+      body.presentation-mode #presentationScreen {
+        display: flex;
+      }
+
+      .stage-content {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .stage-heading {
+        text-align: center;
+        width: 100%;
+        padding-top: 3vh;
+      }
+
+      .stage-category {
+        font-size: clamp(1.5rem, 3.5vw, 3.5rem);
+        font-weight: 750;
+        letter-spacing: -0.035em;
+      }
+
+      .stage-time {
+        font-size: clamp(9rem, 29vw, 27rem);
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: -0.085em;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .stage-timer-area {
+        width: 100%;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+      }
+
+      .stage-progress {
+        width: min(75%, 1100px);
+        margin-top: 5vh;
+      }
+
+      /* No toolbar or exit button in stage mode */
+
+      #presentationScreen button,
+      #presentationScreen .stage-toolbar {
+        display: none !important;
+      }
+
+      @media (max-width: 640px) {
+        #presentationScreen {
+          padding: 20px;
+        }
+        .stage-time {
+          font-size: 25vw;
+        }
+        .stage-heading {
+          padding-top: 5vh;
+        }
+        .stage-progress {
+          width: 90%;
+        }
+      }
+
+      @media (max-height: 500px) {
+        .stage-heading {
+          padding-top: 0;
+        }
+        .stage-time {
+          font-size: 23vh;
+        }
+        .stage-progress {
+          margin-top: 2vh;
+        }
+      }
+
+      /* Remote session chooser */
+      #connectionGate {
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        overflow-y: auto;
+        background: rgba(8, 13, 24, 0.97);
+        backdrop-filter: blur(10px);
+      }
+      #connectionGate.hidden { display: none; }
+      .connection-card {
+        background: #111b2b;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+      }
+      .connection-input {
+        width: 100%;
+        background: #080d18;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        padding: 12px;
+        color: #f8fafc;
+        outline: none;
+      }
+      .connection-input:focus { border-color: #38bdf8; }
+      #remotePeerRow.hidden { display: none; }
+    </style>
+  </head>
+
+  <body class="min-h-screen">
+    <!-- =================================
+       REMOTE CONNECTION GATE
+  ================================== -->
+    <div id="connectionGate">
+      <div class="w-full max-w-4xl">
+        <div class="text-center mb-8">
+          <p class="text-xs uppercase tracking-[.25em] text-sky-400 font-semibold mb-3">COMPETITION TIMER</p>
+          <h1 class="text-3xl md:text-4xl font-extrabold">Pilih Mode Penggunaan</h1>
+          <p class="text-sm text-slate-400 mt-3 max-w-2xl mx-auto">
+            Gunakan satu browser sebagai pengendali sesi, lalu hubungkan browser lain dengan ID.
+            Tampilan timer tetap sama di kedua perangkat.
+          </p>
+        </div>
+
+        <div class="grid md:grid-cols-2 gap-5">
+          <section class="connection-card rounded-2xl p-6">
+            <div class="flex items-center gap-3 mb-4">
+              <div class="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center text-xl">⌘</div>
+              <div>
+                <h2 class="font-bold text-lg">Server / Pengendali</h2>
+                <p class="text-xs text-slate-500">Buat sesi dan bagikan ID</p>
+              </div>
+            </div>
+            <p class="text-sm text-slate-400 leading-relaxed mb-5">
+              Browser ini menjadi pusat sesi. Perangkat yang masuk dapat mengendalikan timer,
+              kategori, durasi, template, suara, dan mode panggung.
+            </p>
+            <button onclick="startHostMode()" class="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold rounded-xl py-3 transition">
+              BUAT SESI SERVER
+            </button>
+          </section>
+
+          <section class="connection-card rounded-2xl p-6">
+            <div class="flex items-center gap-3 mb-4">
+              <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-xl">↗</div>
+              <div>
+                <h2 class="font-bold text-lg">Client / Remote</h2>
+                <p class="text-xs text-slate-500">Masukkan ID server</p>
+              </div>
+            </div>
+            <label for="joinPeerId" class="block text-xs text-slate-400 mb-2">ID sesi server</label>
+            <input id="joinPeerId" class="connection-input mb-3" type="text" autocomplete="off" spellcheck="false" placeholder="Tempel ID dari perangkat server" />
+            <button onclick="joinHostMode()" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl py-3 transition">
+              HUBUNGKAN KE SERVER
+            </button>
+          </section>
+        </div>
+
+        <div class="connection-card rounded-2xl p-5 mt-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <p class="font-semibold text-sm">Mode Lokal</p>
+            <p class="text-xs text-slate-500 mt-1">Gunakan timer hanya di browser ini tanpa koneksi remote.</p>
+          </div>
+          <button onclick="useLocalMode()" class="panel hover:bg-slate-700 rounded-lg px-5 py-3 text-sm font-semibold transition">
+            LANJUT LOKAL
+          </button>
+        </div>
+        <p id="connectionGateStatus" class="text-center text-xs text-slate-400 mt-5" aria-live="polite">Pilih salah satu mode untuk memulai.</p>
+      </div>
+    </div>
+
+    <!-- =================================
+       MAIN APPLICATION
+  ================================== -->
+
+    <div id="mainApp" class="min-h-screen max-w-7xl mx-auto px-5 py-7 lg:px-10">
+      <main class="grid lg:grid-cols-12 gap-6">
+        <!-- TIMER DISPLAY -->
+
+        <section
+          class="lg:col-span-8 panel rounded-3xl p-6 md:p-10 flex flex-col min-h-[650px]"
+        >
+          <div class="flex justify-between items-start gap-3">
+            <div>
+              <p class="text-xs uppercase tracking-[.2em] text-slate-500 mb-3">
+                CURRENTLY RUNNING
+              </p>
+
+              <h2 id="categoryName" class="text-xl md:text-2xl font-bold">
+                Kategori 1
+              </h2>
+
+              <p id="durationLabel" class="text-sm text-slate-500 mt-2">
+                Alokasi waktu: 7 menit
+              </p>
+              <p id="categoryDetail" class="text-xs text-slate-500 mt-1"></p>
+            </div>
+
+            <span
+              id="statusBadge"
+              class="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-700 text-slate-300"
+            >
+              SIAP
+            </span>
+          </div>
+
+          <!-- MAIN COUNTDOWN -->
+
+          <div class="flex-1 flex flex-col justify-center items-center py-12">
+            <div
+              id="timerDisplay"
+              class="timer text-[clamp(5rem,17vw,12rem)] leading-none font-extrabold"
+            >
+              07:00
+            </div>
+
+            <p
+              id="timerMessage"
+              class="text-sm text-slate-500 mt-6 tracking-wide"
+            >
+              Siap memulai perlombaan
+            </p>
+
+            <!-- PROGRESS -->
+
+            <div class="w-full max-w-xl mt-10">
+              <div class="flex justify-between text-xs text-slate-500 mb-3">
+                <span>Waktu berjalan</span>
+                <span id="progressText">0%</span>
+              </div>
+
+              <div class="h-2.5 rounded-full progress-track overflow-hidden">
+                <div
+                  id="progressBar"
+                  class="h-full rounded-full bg-sky-400 transition-all duration-300"
+                  style="width: 0%"
+                ></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TIMER CONTROLS -->
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <button
+              id="startBtn"
+              onclick="startTimer()"
+              class="col-span-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold rounded-xl py-4 transition"
+            >
+              ▶ &nbsp; MULAI
+            </button>
+
+            <button
+              onclick="pauseTimer()"
+              class="panel hover:bg-slate-700 rounded-xl py-4 font-semibold transition"
+            >
+              Ⅱ &nbsp; JEDA
+            </button>
+
+            <button
+              onclick="resetTimer()"
+              class="panel hover:bg-slate-700 rounded-xl py-4 font-semibold transition"
+            >
+              ↻ &nbsp; RESET
+            </button>
+          </div>
+        </section>
+
+        <!-- SIDEBAR -->
+
+        <aside class="lg:col-span-4 flex flex-col gap-6">
+          <!-- CATEGORY SWITCH -->
+
+          <section class="panel rounded-2xl p-5">
+            <div class="flex justify-between items-center mb-5">
+              <div>
+                <h3 class="font-bold">Kategori / Sesi</h3>
+                <p class="text-xs text-slate-500 mt-1">Quick Switch</p>
+              </div>
+
+              <span class="text-xs text-sky-400"> 4 KATEGORI </span>
+            </div>
+
+            <div id="categoryList" class="space-y-3">
+              <button
+                id="cat0"
+                onclick="switchCategory(0)"
+                class="category-btn active-category border border-slate-700 rounded-xl p-4 w-full text-left transition hover:border-sky-400"
+              >
+                <div class="flex justify-between items-center">
+                  <span class="text-xs text-slate-500">01 / KATEGORI</span>
+                  <span class="text-sky-400 font-bold text-lg">07:00</span>
+                </div>
+
+                <p class="category-title font-semibold mt-3 text-sm">Kategori 1</p>
+                <p class="text-xs text-slate-500 mt-1">Alokasi waktu 7 menit</p>
+              </button>
+
+              <button
+                id="cat1"
+                onclick="switchCategory(1)"
+                class="category-btn border border-slate-700 rounded-xl p-4 w-full text-left transition hover:border-sky-400"
+              >
+                <div class="flex justify-between items-center">
+                  <span class="text-xs text-slate-500">02 / KATEGORI</span>
+                  <span class="text-sky-400 font-bold text-lg">07:00</span>
+                </div>
+
+                <p class="category-title font-semibold mt-3 text-sm">Kategori 2</p>
+                <p class="text-xs text-slate-500 mt-1">Alokasi waktu 7 menit</p>
+              </button>
+
+              <button
+                id="cat2"
+                onclick="switchCategory(2)"
+                class="category-btn border border-slate-700 rounded-xl p-4 w-full text-left transition hover:border-sky-400"
+              >
+                <div class="flex justify-between items-center">
+                  <span class="text-xs text-slate-500">03 / KATEGORI</span>
+                  <span class="text-emerald-400 font-bold text-lg">05:00</span>
+                </div>
+
+                <p class="category-title font-semibold mt-3 text-sm">Kategori 3</p>
+                <p class="text-xs text-slate-500 mt-1">Alokasi waktu 5 menit</p>
+              </button>
+
+              <button
+                id="cat3"
+                onclick="switchCategory(3)"
+                class="category-btn border border-slate-700 rounded-xl p-4 w-full text-left transition hover:border-sky-400"
+              >
+                <div class="flex justify-between items-center">
+                  <span class="text-xs text-slate-500">04 / KATEGORI</span>
+                  <span class="text-emerald-400 font-bold text-lg">05:00</span>
+                </div>
+
+                <p class="category-title font-semibold mt-3 text-sm">Kategori 4</p>
+                <p class="text-xs text-slate-500 mt-1">Alokasi waktu 5 menit</p>
+              </button>
+            </div>
+          </section>
+
+          <!-- GENERIC SESSION TEMPLATE -->
+          <section class="panel rounded-2xl p-5">
+            <div class="flex justify-between items-center mb-5">
+              <div>
+                <h3 class="font-bold">Template Kegiatan</h3>
+                <p class="text-xs text-slate-500 mt-1">Nama kegiatan dan keterangan sesi</p>
+              </div>
+              <span class="text-xs text-sky-400">SESI INI</span>
+            </div>
+
+            <label for="eventTitleInput" class="block text-xs text-slate-400 mb-2">Nama kegiatan / acara</label>
+            <input id="eventTitleInput" type="text" maxlength="100" value="Nama Kegiatan" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 text-sm mb-4 outline-none focus:border-sky-400" />
+
+            <div class="space-y-3">
+              <div>
+                <label for="templateCategoryName0" class="block text-xs text-slate-400 mb-1">Kategori 1 · Nama</label>
+                <input id="templateCategoryName0" type="text" maxlength="70" value="Kategori 1" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm outline-none focus:border-sky-400" />
+                <input id="templateCategoryDetail0" type="text" maxlength="120" placeholder="Keterangan tambahan (opsional)" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs mt-2 outline-none focus:border-sky-400" />
+              </div>
+              <div>
+                <label for="templateCategoryName1" class="block text-xs text-slate-400 mb-1">Kategori 2 · Nama</label>
+                <input id="templateCategoryName1" type="text" maxlength="70" value="Kategori 2" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm outline-none focus:border-sky-400" />
+                <input id="templateCategoryDetail1" type="text" maxlength="120" placeholder="Keterangan tambahan (opsional)" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs mt-2 outline-none focus:border-sky-400" />
+              </div>
+              <div>
+                <label for="templateCategoryName2" class="block text-xs text-slate-400 mb-1">Kategori 3 · Nama</label>
+                <input id="templateCategoryName2" type="text" maxlength="70" value="Kategori 3" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm outline-none focus:border-sky-400" />
+                <input id="templateCategoryDetail2" type="text" maxlength="120" placeholder="Keterangan tambahan (opsional)" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs mt-2 outline-none focus:border-sky-400" />
+              </div>
+              <div>
+                <label for="templateCategoryName3" class="block text-xs text-slate-400 mb-1">Kategori 4 · Nama</label>
+                <input id="templateCategoryName3" type="text" maxlength="70" value="Kategori 4" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm outline-none focus:border-sky-400" />
+                <input id="templateCategoryDetail3" type="text" maxlength="120" placeholder="Keterangan tambahan (opsional)" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs mt-2 outline-none focus:border-sky-400" />
+              </div>
+            </div>
+
+            <button onclick="saveTemplate()" class="w-full mt-4 bg-slate-700 hover:bg-slate-600 rounded-lg py-3 text-sm font-semibold transition">
+              Simpan Template Sesi
+            </button>
+            <p class="text-xs text-slate-500 mt-3">Disimpan di browser selama sesi tab masih berjalan.</p>
+          </section>
+
+          <!-- REMOTE SESSION STATUS -->
+          <section class="panel rounded-2xl p-5">
+            <div class="flex justify-between items-center mb-3">
+              <div>
+                <h3 class="font-bold">Koneksi Remote</h3>
+                <p id="remoteModeLabel" class="text-xs text-slate-500 mt-1">Mode Lokal</p>
+              </div>
+              <span id="remoteStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+            </div>
+            <p id="remoteStatus" class="text-xs text-slate-400">Belum terhubung ke perangkat lain.</p>
+            <div id="remotePeerRow" class="hidden mt-3 p-3 rounded-lg bg-slate-900 border border-slate-700">
+              <p class="text-[10px] uppercase tracking-wider text-slate-500 mb-1">ID Server</p>
+              <div class="flex items-center gap-2">
+                <code id="remotePeerId" class="text-xs text-sky-300 break-all flex-1"></code>
+                <button onclick="copyPeerId()" class="bg-slate-700 hover:bg-slate-600 rounded-md px-3 py-2 text-xs">Salin</button>
+              </div>
+            </div>
+            <p id="remoteClientCount" class="text-[11px] text-slate-500 mt-3 hidden"></p>
+            <button onclick="openConnectionGate()" class="w-full mt-4 panel hover:bg-slate-700 rounded-lg py-2.5 text-xs font-semibold transition">
+              Kelola Mode / Koneksi
+            </button>
+            <button id="endSessionBtn" onclick="endRemoteSession()" class="hidden w-full mt-2 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 rounded-lg py-2.5 text-xs font-semibold transition">
+              AKHIRI SESI SERVER
+            </button>
+          </section>
+
+          <!-- SETTINGS -->
+
+          <section class="panel rounded-2xl p-5">
+            <div class="flex justify-between items-center mb-5">
+              <div>
+                <h3 class="font-bold">Pengaturan Waktu</h3>
+                <p class="text-xs text-slate-500 mt-1">Custom Duration</p>
+              </div>
+              <span class="text-xs text-slate-500">⚙</span>
+            </div>
+
+            <label class="block text-xs text-slate-400 mb-2">
+              Kategori yang dipilih
+            </label>
+
+            <select
+              id="settingCategory"
+              onchange="syncSettingCategory()"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 text-sm mb-4 outline-none focus:border-sky-400"
+            >
+              <option value="0">Kategori 1</option>
+              <option value="1">Kategori 2</option>
+              <option value="2">Kategori 3</option>
+              <option value="3">Kategori 4</option>
+            </select>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-400 mb-2">Menit</label>
+                <input
+                  id="minutesInput"
+                  type="number"
+                  min="0"
+                  max="180"
+                  value="7"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 text-sm outline-none focus:border-sky-400"
+                />
+              </div>
+
+              <div>
+                <label class="block text-xs text-slate-400 mb-2">Detik</label>
+                <input
+                  id="secondsInput"
+                  type="number"
+                  min="0"
+                  max="59"
+                  value="0"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 text-sm outline-none focus:border-sky-400"
+                />
+              </div>
+            </div>
+
+            <button
+              onclick="saveDuration()"
+              class="w-full mt-4 bg-slate-700 hover:bg-slate-600 rounded-lg py-3 text-sm font-semibold transition"
+            >
+              Simpan Pengaturan
+            </button>
+
+            <p class="text-xs text-slate-500 mt-3">
+              Pengaturan hanya berlaku untuk sesi ini.
+            </p>
+          </section>
+
+          <!-- SHORTCUTS -->
+
+          <section class="panel rounded-2xl p-5">
+            <h3 class="font-bold text-sm mb-4">Keyboard Shortcuts</h3>
+
+            <div class="space-y-3 text-xs text-slate-400">
+              <div class="flex justify-between">
+                <span>Mulai / Jeda</span>
+                <kbd
+                  class="bg-slate-800 border border-slate-700 px-2 py-1 rounded"
+                  >SPACE</kbd
+                >
+              </div>
+
+              <div class="flex justify-between">
+                <span>Reset timer</span>
+                <kbd
+                  class="bg-slate-800 border border-slate-700 px-2 py-1 rounded"
+                  >R</kbd
+                >
+              </div>
+
+              <div class="flex justify-between">
+                <span>Kategori 1</span>
+                <kbd
+                  class="bg-slate-800 border border-slate-700 px-2 py-1 rounded"
+                  >1</kbd
+                >
+              </div>
+
+              <div class="flex justify-between">
+                <span>Kategori 2</span>
+                <kbd
+                  class="bg-slate-800 border border-slate-700 px-2 py-1 rounded"
+                  >2</kbd
+                >
+              </div>
+
+              <div class="flex justify-between">
+                <span>Kategori 3</span>
+                <kbd
+                  class="bg-slate-800 border border-slate-700 px-2 py-1 rounded"
+                  >3</kbd
+                >
+              </div>
+
+              <div class="flex justify-between">
+                <span>Kategori 4</span>
+                <kbd
+                  class="bg-slate-800 border border-slate-700 px-2 py-1 rounded"
+                  >4</kbd
+                >
+              </div>
+
+              <div class="flex justify-between">
+                <span>Mode Panggung</span>
+                <kbd
+                  class="bg-slate-800 border border-slate-700 px-2 py-1 rounded"
+                  >F</kbd
+                >
+              </div>
+
+              <div class="flex justify-between">
+                <span>Keluar Mode Panggung</span>
+                <kbd
+                  class="bg-slate-800 border border-slate-700 px-2 py-1 rounded"
+                  >ESC</kbd
+                >
+              </div>
+            </div>
+          </section>
+
+          <!-- DISPLAY SETTINGS -->
+
+          <section class="panel rounded-2xl p-5">
+            <h3 class="font-bold text-sm mb-4">Tampilan</h3>
+
+            <div class="flex justify-between items-center gap-3">
+              <div>
+                <p class="text-sm">Mode Panggung</p>
+                <p class="text-xs text-slate-500 mt-1">
+                  Layar penuh tanpa toolbar
+                </p>
+              </div>
+
+              <button
+                onclick="togglePresentation()"
+                class="bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold px-4 py-2 rounded-lg text-xs"
+              >
+                AKTIFKAN
+              </button>
+            </div>
+
+            <div
+              class="border-t border-slate-700/60 mt-4 pt-4 flex justify-between items-center gap-3"
+            >
+              <div>
+                <p class="text-sm">Suara Alarm</p>
+                <p class="text-xs text-slate-500 mt-1">
+                  Peringatan waktu habis
+                </p>
+              </div>
+
+              <div class="flex flex-wrap gap-2 justify-end">
+                <button
+                  id="soundBtn"
+                  onclick="toggleSound()"
+                  class="bg-slate-700 hover:bg-slate-600 px-3 py-2 rounded-lg text-xs"
+                >
+                  SOUND ON
+                </button>
+                <button
+                  id="stopAlarmBtn"
+                  onclick="stopAlarm()"
+                  disabled
+                  class="bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-3 py-2 rounded-lg text-xs"
+                >
+                  MATIKAN ALARM
+                </button>
+              </div>
+            </div>
+          </section>
+        </aside>
+      </main>
+
+      <footer
+        class="mt-8 pt-5 border-t border-slate-800 flex justify-between flex-wrap gap-3 text-xs text-slate-600"
+      >
+        <span>Competition Timer · Event Management</span>
+        <span>Mode Lokal Offline · Remote membutuhkan internet</span>
+      </footer>
+    </div>
+
+    <!-- =================================
+       CLEAN PRESENTATION SCREEN
+  ================================== -->
+
+    <div id="presentationScreen">
+      <div class="stage-content">
+        <!-- EVENT TITLE -->
+
+        <div class="stage-heading">
+          <p
+            id="eventTitleDisplay"
+            class="text-sm md:text-xl uppercase tracking-[.25em] text-slate-400 font-semibold mb-5"
+          >
+            Nama Kegiatan
+          </p>
+
+          <h1 id="presentationCategory" class="stage-category">
+            Kategori 1
+          </h1>
+
+          <p
+            id="presentationDuration"
+            class="text-sm md:text-lg text-slate-500 mt-3"
+          >
+            Alokasi waktu: 7 menit
+          </p>
+          <p id="presentationDetail" class="text-xs md:text-sm text-slate-500 mt-2"></p>
+
+          <div class="mt-5">
+            <span
+              id="presentationStatus"
+              class="hidden inline-block px-4 py-2 rounded-full text-xs font-semibold bg-slate-700 text-slate-300"
+            >
+              SIAP
+            </span>
+          </div>
+        </div>
+
+        <!-- TIMER -->
+
+        <div class="stage-timer-area">
+          <!-- READY DISPLAY -->
+
+          <div
+            id="stageReady"
+            class="text-7xl md:text-9xl font-extrabold tracking-widest text-sky-400"
+          >
+            SIAP
+          </div>
+
+          <!-- COUNTDOWN -->
+
+          <div id="presentationTimer" class="stage-time hidden">07:00</div>
+
+          <p
+            id="presentationMessage"
+            class="hidden text-sm md:text-xl text-slate-500 mt-5"
+          >
+            Siap memulai perlombaan
+          </p>
+
+          <!-- PROGRESS -->
+
+          <div class="stage-progress">
+            <div
+              class="flex justify-between text-xs md:text-sm text-slate-500 mb-3"
+            >
+              <span>Waktu berjalan</span>
+              <span id="presentationProgressText">0%</span>
+            </div>
+
+            <div class="h-2 md:h-3 rounded-full progress-track overflow-hidden">
+              <div
+                id="presentationProgressBar"
+                class="h-full rounded-full bg-sky-400 transition-all duration-300"
+                style="width: 0%"
+              ></div>
+            </div>
+          </div>
+        </div>
+
+        <!--
+        Tidak ada toolbar, tombol keluar,
+        maupun tombol kontrol di mode panggung.
+        Semua pengoperasian melalui keyboard.
+      --></div>
+    </div>
+
+    <!-- =================================
+       JAVASCRIPT
+  ================================== -->
+
+    <script>
+      // =================================
+      // CONFIGURATION
+      // =================================
+
+      let categories = [
+        { name: "Kategori 1", detail: "", duration: 420 },
+        { name: "Kategori 2", detail: "", duration: 420 },
+        { name: "Kategori 3", detail: "", duration: 300 },
+        { name: "Kategori 4", detail: "", duration: 300 },
+      ];
+      let eventTitle = "Nama Kegiatan";
+
+      // Remote session: this browser is either local, the session host, or a client.
+      let connectionMode = "local";
+      let peer = null;
+      let remoteConnection = null;
+      const remoteConnections = new Set();
+      let applyingRemoteState = false;
+      let lastRemoteTemplateSignature = null;
+      let lastRemoteSettingsSignature = null;
+      const SESSION_STORAGE_KEY = "competitionTimer.session.v1";
+
+      let currentCategory = 0;
+
+      let totalTime = 420;
+      let remainingTime = 420;
+
+      let timerInterval = null;
+      let endTime = null;
+
+      let running = false;
+      let finished = false;
+
+      let presentationMode = false;
+      let soundEnabled = true;
+      let alarmActive = false;
+      let alarmInterval = null;
+
+      let audioContext = null;
+
+      const $ = (id) => document.getElementById(id);
+
+      // =================================
+      // SESSION TEMPLATE STORAGE
+      // =================================
+
+      function safeText(value, maxLength, fallback = "") {
+        return String(value ?? "").trim().slice(0, maxLength) || fallback;
+      }
+
+      function persistSessionTemplate() {
+        try {
+          sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+            eventTitle,
+            categories: categories.map((item) => ({
+              name: item.name,
+              detail: item.detail || "",
+              duration: item.duration,
+            })),
+          }));
+        } catch (error) {
+          console.warn("Template sesi tidak dapat disimpan:", error);
+        }
+      }
+
+      function restoreSessionTemplate() {
+        try {
+          const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+          if (!raw) return;
+          const saved = JSON.parse(raw);
+          if (saved && Array.isArray(saved.categories)) {
+            eventTitle = safeText(saved.eventTitle, 100, "Nama Kegiatan");
+            categories = categories.map((fallback, index) => {
+              const item = saved.categories[index] || {};
+              const duration = Number(item.duration);
+              return {
+                name: safeText(item.name, 70, `Kategori ${index + 1}`),
+                detail: safeText(item.detail, 120, ""),
+                duration: Number.isInteger(duration) && duration > 0 && duration <= 10800 ? duration : fallback.duration,
+              };
+            });
+          }
+        } catch (error) {
+          console.warn("Data template sesi tidak dapat dibaca:", error);
+        }
+      }
+
+      function syncTemplateInputs() {
+        if ($("eventTitleInput")) $("eventTitleInput").value = eventTitle;
+        for (let index = 0; index < categories.length; index++) {
+          const nameInput = $("templateCategoryName" + index);
+          const detailInput = $("templateCategoryDetail" + index);
+          if (nameInput) nameInput.value = categories[index].name;
+          if (detailInput) detailInput.value = categories[index].detail || "";
+        }
+      }
+
+      function getTemplateFromInputs() {
+        return {
+          eventTitle: safeText($("eventTitleInput").value, 100, "Nama Kegiatan"),
+          categories: categories.map((item, index) => ({
+            name: safeText($("templateCategoryName" + index).value, 70, `Kategori ${index + 1}`),
+            detail: safeText($("templateCategoryDetail" + index).value, 120, ""),
+            duration: item.duration,
+          })),
+        };
+      }
+
+      function applyTemplateData(template) {
+        if (!template || !Array.isArray(template.categories)) return;
+        eventTitle = safeText(template.eventTitle, 100, "Nama Kegiatan");
+        categories = categories.map((fallback, index) => {
+          const item = template.categories[index] || {};
+          return {
+            name: safeText(item.name, 70, `Kategori ${index + 1}`),
+            detail: safeText(item.detail, 120, ""),
+            duration: fallback.duration,
+          };
+        });
+        totalTime = categories[currentCategory].duration;
+        remainingTime = totalTime;
+        finished = false;
+        updateCategory();
+        syncSettings();
+        syncTemplateInputs();
+        resetTimer();
+        persistSessionTemplate();
+        broadcastState();
+      }
+
+      function saveTemplate() {
+        const template = getTemplateFromInputs();
+        if (routeClientCommand("saveTemplate", template)) return;
+        if (running) {
+          alert("Jeda timer terlebih dahulu sebelum mengubah template.");
+          return;
+        }
+        applyTemplateData(template);
+        alert("Template sesi berhasil disimpan.");
+      }
+
+      // =================================
+      // REMOTE CONNECTION
+      // =================================
+
+      function setGateStatus(message) {
+        const element = $("connectionGateStatus");
+        if (element) element.textContent = message;
+      }
+
+      function setRemoteStatus(message, connected = false) {
+        if ($("remoteStatus")) $("remoteStatus").textContent = message;
+        if ($("remoteStatusDot")) {
+          $("remoteStatusDot").className = "w-2.5 h-2.5 rounded-full " + (connected ? "bg-emerald-400" : "bg-slate-500");
+        }
+        if ($("connectionGateStatus") && message) setGateStatus(message);
+      }
+
+      function updateRemotePanel() {
+        const labels = {
+          local: "Mode Lokal",
+          host: "Mode Server / Pengendali",
+          client: "Mode Client / Remote",
+        };
+        $("remoteModeLabel").textContent = labels[connectionMode] || "Mode Lokal";
+        const showHostId = connectionMode === "host" && peer && peer.id;
+        $("remotePeerRow").classList.toggle("hidden", !showHostId);
+        if (showHostId) $("remotePeerId").textContent = peer.id;
+        const count = remoteConnections.size;
+        $("endSessionBtn").classList.toggle("hidden", connectionMode !== "host");
+        $("remoteClientCount").classList.toggle("hidden", connectionMode !== "host");
+        if (connectionMode === "host") {
+          $("remoteClientCount").textContent = `${count} perangkat terhubung`;
+        }
+      }
+
+      function openConnectionGate() {
+        $("connectionGate").classList.remove("hidden");
+        setGateStatus(connectionMode === "host" && peer?.id
+          ? `Server aktif. Bagikan ID ${peer.id} kepada perangkat client.`
+          : connectionMode === "client"
+            ? "Mode client aktif. Masukkan ID server untuk menghubungkan ulang."
+            : "Pilih salah satu mode untuk memulai.");
+      }
+
+      function hideConnectionGate() {
+        $("connectionGate").classList.add("hidden");
+      }
+
+      function closePeerConnection() {
+        remoteConnections.forEach((conn) => {
+          try { conn.close(); } catch (_) {}
+        });
+        remoteConnections.clear();
+        if (remoteConnection) {
+          try { remoteConnection.close(); } catch (_) {}
+          remoteConnection = null;
+        }
+        if (peer) {
+          try { peer.destroy(); } catch (_) {}
+          peer = null;
+        }
+      }
+
+      function useLocalMode() {
+        closePeerConnection();
+        connectionMode = "local";
+        setRemoteStatus("Mode lokal aktif. Timer hanya berjalan di browser ini.", false);
+        updateRemotePanel();
+        hideConnectionGate();
+      }
+
+      function endRemoteSession() {
+        if (connectionMode !== "host") return;
+        const confirmed = window.confirm(
+          "Akhiri sesi server sekarang?\n\nSemua client akan terputus, ID lama tidak dapat digunakan lagi, dan timer akan di-reset. Template kegiatan tetap tersimpan di browser ini."
+        );
+        if (!confirmed) return;
+        stopAlarm(true);
+        closePeerConnection();
+        connectionMode = "local";
+        resetTimer();
+        setRemoteStatus("Sesi server telah diakhiri. Mode lokal aktif. Buat sesi server baru untuk mendapatkan ID baru.", false);
+        updateRemotePanel();
+        hideConnectionGate();
+      }
+
+      function startHostMode() {
+        initializeAudio();
+        if (typeof Peer !== "function") {
+          setGateStatus("Library koneksi gagal dimuat. Periksa internet atau muat ulang halaman.");
+          return;
+        }
+        if (connectionMode === "host" && peer && !peer.destroyed) {
+          hideConnectionGate();
+          updateRemotePanel();
+          return;
+        }
+        closePeerConnection();
+        connectionMode = "host";
+        setGateStatus("Membuat sesi server...");
+        setRemoteStatus("Menghubungkan ke layanan signaling...", false);
+        updateRemotePanel();
+
+        peer = new Peer();
+        peer.on("open", (id) => {
+          setRemoteStatus("Server aktif. Bagikan ID sesi kepada perangkat client.", true);
+          updateRemotePanel();
+          setGateStatus(`Sesi siap. ID server: ${id}`);
+          hideConnectionGate();
+          broadcastState();
+        });
+        peer.on("connection", (conn) => {
+          const approved = window.confirm("Ada perangkat yang meminta bergabung ke sesi timer. Izinkan koneksi ini?");
+          if (!approved) {
+            conn.close();
+            return;
+          }
+          remoteConnections.add(conn);
+          conn.on("open", () => {
+            try { conn.send({ type: "state", state: getStateSnapshot() }); } catch (_) {}
+            updateRemotePanel();
+            setRemoteStatus("Perangkat client terhubung.", true);
+          });
+          conn.on("data", (packet) => handleHostPacket(conn, packet));
+          conn.on("close", () => {
+            remoteConnections.delete(conn);
+            updateRemotePanel();
+            setRemoteStatus(remoteConnections.size ? "Sebagian perangkat masih terhubung." : "Tidak ada perangkat client yang terhubung.", remoteConnections.size > 0);
+          });
+          conn.on("error", (error) => console.warn("Koneksi client bermasalah:", error));
+        });
+        peer.on("disconnected", () => {
+          setRemoteStatus("Koneksi signaling terputus. Mencoba menyambungkan kembali...", false);
+          try { peer.reconnect(); } catch (_) {}
+        });
+        peer.on("error", (error) => {
+          console.error("PeerJS error:", error);
+          setRemoteStatus("Koneksi gagal: " + (error.message || error.type || "kesalahan jaringan"), false);
+          setGateStatus("Koneksi server gagal. Coba lagi atau gunakan mode lokal.");
+        });
+      }
+
+      function joinHostMode() {
+        initializeAudio();
+        lastRemoteTemplateSignature = null;
+        lastRemoteSettingsSignature = null;
+        if (typeof Peer !== "function") {
+          setGateStatus("Library koneksi gagal dimuat. Periksa internet atau muat ulang halaman.");
+          return;
+        }
+        const hostId = safeText($("joinPeerId").value, 120, "");
+        if (!hostId) {
+          setGateStatus("Masukkan ID server terlebih dahulu.");
+          $("joinPeerId").focus();
+          return;
+        }
+        closePeerConnection();
+        connectionMode = "client";
+        setGateStatus("Menghubungkan ke server...");
+        setRemoteStatus("Menghubungkan ke server...", false);
+        updateRemotePanel();
+
+        peer = new Peer();
+        peer.on("open", () => {
+          remoteConnection = peer.connect(hostId, {
+            reliable: true,
+            metadata: { client: "Competition Timer" },
+          });
+          remoteConnection.on("open", () => {
+            remoteConnection.send({ type: "request-state" });
+            setRemoteStatus("Terhubung ke server. Kontrol pada layar ini akan diteruskan ke server.", true);
+            hideConnectionGate();
+          });
+          remoteConnection.on("data", handleClientPacket);
+          remoteConnection.on("close", () => {
+            setRemoteStatus("Koneksi ke server terputus. Buka Kelola Mode / Koneksi untuk menyambungkan ulang.", false);
+          });
+          remoteConnection.on("error", (error) => {
+            setRemoteStatus("Koneksi client bermasalah: " + (error.message || "jaringan"), false);
+          });
+        });
+        peer.on("error", (error) => {
+          console.error("PeerJS client error:", error);
+          setRemoteStatus("Gagal terhubung: " + (error.message || error.type || "ID tidak ditemukan"), false);
+          setGateStatus("Tidak dapat terhubung. Pastikan ID server benar dan server sedang aktif.");
+        });
+        peer.on("disconnected", () => {
+          setRemoteStatus("Koneksi signaling terputus.", false);
+          try { peer.reconnect(); } catch (_) {}
+        });
+      }
+
+      async function copyPeerId() {
+        if (!peer || !peer.id) return;
+        try {
+          await navigator.clipboard.writeText(peer.id);
+          setRemoteStatus("ID server berhasil disalin.", true);
+        } catch (_) {
+          window.prompt("Salin ID server ini:", peer.id);
+        }
+      }
+
+      function routeClientCommand(name, args = {}) {
+        if (connectionMode !== "client" || applyingRemoteState) return false;
+        if (!remoteConnection || !remoteConnection.open) {
+          setRemoteStatus("Belum terhubung ke server. Buka Kelola Mode / Koneksi.", false);
+          return true;
+        }
+        try {
+          remoteConnection.send({ type: "command", name, args });
+        } catch (error) {
+          setRemoteStatus("Perintah gagal dikirim: " + error.message, false);
+        }
+        return true;
+      }
+
+      function handleHostPacket(conn, packet) {
+        if (!packet || typeof packet !== "object") return;
+        if (packet.type === "request-state") {
+          try { conn.send({ type: "state", state: getStateSnapshot() }); } catch (_) {}
+          return;
+        }
+        if (packet.type !== "command") return;
+        const args = packet.args || {};
+        switch (packet.name) {
+          case "startTimer": startTimer(); break;
+          case "pauseTimer": pauseTimer(); break;
+          case "resetTimer": resetTimer(); break;
+          case "switchCategory": switchCategory(Number(args.index)); break;
+          case "saveDuration": {
+            const index = Number(args.index);
+            if (!running && Number.isInteger(index) && index >= 0 && index < categories.length) {
+              currentCategory = index;
+              totalTime = categories[index].duration;
+              updateCategory();
+              syncSettings();
+              $("minutesInput").value = Number(args.minutes);
+              $("secondsInput").value = Number(args.seconds);
+              saveDuration();
+            } else if (running) {
+              setRemoteStatus("Jeda timer server terlebih dahulu sebelum mengubah durasi.", true);
+            }
+            break;
+          }
+          case "toggleSound": toggleSound(); break;
+          case "stopAlarm": stopAlarm(); break;
+          case "togglePresentation": togglePresentation(); break;
+          case "exitPresentation": exitPresentation(); break;
+          case "saveTemplate":
+            if (!running) applyTemplateData(args);
+            else setRemoteStatus("Template tidak dapat diubah ketika timer sedang berjalan.", true);
+            break;
+        }
+        broadcastState();
+      }
+
+      function handleClientPacket(packet) {
+        if (!packet || typeof packet !== "object") return;
+        if (packet.type === "state" && packet.state) applyRemoteState(packet.state);
+      }
+
+      function getStateSnapshot() {
+        const syncedRemaining = running && endTime !== null
+          ? Math.max(0, Math.ceil((endTime - Date.now()) / 1000))
+          : remainingTime;
+        return {
+          eventTitle,
+          categories: categories.map((item) => ({ ...item })),
+          currentCategory,
+          totalTime,
+          remainingTime: syncedRemaining,
+          running,
+          finished,
+          soundEnabled,
+          alarmActive,
+          presentationMode,
+          status: running ? "BERJALAN" : finished ? "SELESAI" : syncedRemaining < totalTime ? "JEDA" : "SIAP",
+          message: running ? "Perlombaan sedang berlangsung" : finished ? "Waktu perlombaan telah habis!" : syncedRemaining < totalTime ? "Timer dihentikan sementara" : "Siap memulai perlombaan",
+        };
+      }
+
+      function broadcastState() {
+        if (connectionMode !== "host" || remoteConnections.size === 0) return;
+        const packet = { type: "state", state: getStateSnapshot() };
+        remoteConnections.forEach((conn) => {
+          if (conn && conn.open) {
+            try { conn.send(packet); } catch (error) { console.warn("Sinkronisasi gagal:", error); }
+          }
+        });
+      }
+
+      function applyRemoteState(state) {
+        if (!state || !Array.isArray(state.categories)) return;
+        applyingRemoteState = true;
+        eventTitle = safeText(state.eventTitle, 100, "Nama Kegiatan");
+        categories = categories.map((fallback, index) => {
+          const item = state.categories[index] || {};
+          return {
+            name: safeText(item.name, 70, `Kategori ${index + 1}`),
+            detail: safeText(item.detail, 120, ""),
+            duration: Number.isInteger(Number(item.duration)) && Number(item.duration) > 0 ? Number(item.duration) : fallback.duration,
+          };
+        });
+        currentCategory = Math.min(Math.max(Number(state.currentCategory) || 0, 0), categories.length - 1);
+        totalTime = Number(state.totalTime) || categories[currentCategory].duration;
+        remainingTime = Math.max(0, Number(state.remainingTime) || 0);
+        running = Boolean(state.running);
+        finished = Boolean(state.finished);
+        soundEnabled = Boolean(state.soundEnabled);
+        alarmActive = Boolean(state.alarmActive);
+        presentationMode = Boolean(state.presentationMode);
+        document.body.classList.toggle("presentation-mode", presentationMode);
+
+        if (running && remainingTime > 0) {
+          endTime = Date.now() + remainingTime * 1000;
+          if (!timerInterval) timerInterval = setInterval(tickTimer, 100);
+        } else {
+          clearInterval(timerInterval);
+          timerInterval = null;
+          endTime = null;
+        }
+
+        $("soundBtn").textContent = soundEnabled ? "SOUND ON" : "SOUND OFF";
+        updateCategory();
+        const templateSignature = JSON.stringify({
+          eventTitle,
+          categories: categories.map((item) => ({ name: item.name, detail: item.detail })),
+        });
+        if (templateSignature !== lastRemoteTemplateSignature) {
+          syncTemplateInputs();
+          lastRemoteTemplateSignature = templateSignature;
+        }
+        const settingsSignature = JSON.stringify({
+          currentCategory,
+          totalTime,
+          duration: categories[currentCategory].duration,
+        });
+        if (settingsSignature !== lastRemoteSettingsSignature) {
+          syncSettings();
+          lastRemoteSettingsSignature = settingsSignature;
+        }
+        setStatus(state.status || "SIAP", state.message || "Sinkronisasi sesi aktif");
+        updateDisplay();
+        updateButtons();
+        applyingRemoteState = false;
+      }
+
+      // =================================
+      // TIME UTILITIES
+      // =================================
+
+      function formatTime(seconds) {
+        const min = Math.floor(seconds / 60);
+        const sec = seconds % 60;
+
+        return (
+          String(min).padStart(2, "0") + ":" + String(sec).padStart(2, "0")
+        );
+      }
+
+      function getDurationText(seconds) {
+        const minutes = Math.floor(seconds / 60);
+        const remainingSeconds = seconds % 60;
+
+        if (remainingSeconds === 0) {
+          return `${minutes} menit`;
+        }
+
+        if (minutes === 0) {
+          return `${remainingSeconds} detik`;
+        }
+
+        return `${minutes} menit ${remainingSeconds} detik`;
+      }
+
+      // =================================
+      // AUDIO
+      // =================================
+
+      function initializeAudio() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+
+        if (!AudioCtx) return;
+
+        if (!audioContext) {
+          audioContext = new AudioCtx();
+        }
+
+        if (audioContext.state === "suspended") {
+          audioContext.resume();
+        }
+      }
+
+      function playAlarm() {
+        if (!soundEnabled) return;
+
+        try {
+          initializeAudio();
+          if (!audioContext) return;
+
+          [0, 0.35, 0.7].forEach((delay) => {
+            const oscillator = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+            oscillator.connect(gain);
+            gain.connect(audioContext.destination);
+            oscillator.frequency.value = 880;
+            oscillator.type = "sine";
+            const start = audioContext.currentTime + delay;
+            gain.gain.setValueAtTime(0.001, start);
+            gain.gain.exponentialRampToValueAtTime(0.25, start + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.001, start + 0.25);
+            oscillator.start(start);
+            oscillator.stop(start + 0.27);
+          });
+        } catch (error) {
+          console.warn("Audio tidak tersedia:", error);
+        }
+      }
+
+      function stopAlarm(fromRemote = false) {
+        if (routeClientCommand("stopAlarm")) return;
+        if (alarmInterval) {
+          clearInterval(alarmInterval);
+          alarmInterval = null;
+        }
+        alarmActive = false;
+        updateDisplay();
+        if (!fromRemote) broadcastState();
+      }
+
+      function toggleSound() {
+        if (routeClientCommand("toggleSound")) return;
+        soundEnabled = !soundEnabled;
+        $("soundBtn").textContent = soundEnabled ? "SOUND ON" : "SOUND OFF";
+        if (!soundEnabled) stopAlarm(true);
+        broadcastState();
+      }
+
+      // =================================
+      // STATUS
+      // =================================
+
+      const statusStyles = {
+        SIAP: "bg-slate-700/60 text-slate-300",
+        BERJALAN: "bg-emerald-500/15 text-emerald-400",
+        JEDA: "bg-amber-500/15 text-amber-400",
+        SELESAI: "bg-red-500/15 text-red-400",
+      };
+
+      function setStatus(status, message) {
+        $("statusBadge").textContent = status;
+        $("timerMessage").textContent = message;
+
+        $("statusBadge").className =
+          "px-3 py-1.5 rounded-full text-xs font-semibold " +
+          statusStyles[status];
+
+        $("presentationStatus").textContent = status;
+
+        $("presentationMessage").textContent = message;
+
+        $("presentationStatus").className =
+          "inline-block px-4 py-2 rounded-full text-xs font-semibold " +
+          statusStyles[status];
+      }
+
+      // =================================
+      // DISPLAY
+      // =================================
+
+      function updateDisplay() {
+        const time = formatTime(remainingTime);
+        if ($("stopAlarmBtn")) {
+          $("stopAlarmBtn").disabled = !alarmActive;
+          $("stopAlarmBtn").textContent = alarmActive ? "MATIKAN ALARM" : "ALARM NONAKTIF";
+        }
+
+        const percentage =
+          totalTime > 0
+            ? Math.min(100, ((totalTime - remainingTime) / totalTime) * 100)
+            : 0;
+
+        const expired = remainingTime <= 0;
+
+        // Stage ready state.
+        // SIAP hanya tampil sebelum countdown dimulai.
+
+        const isStageReady =
+          !running && !finished && remainingTime === totalTime;
+
+        $("stageReady").classList.toggle("hidden", !isStageReady);
+
+        $("presentationTimer").classList.toggle("hidden", isStageReady);
+
+        $("presentationStatus").classList.toggle("hidden", isStageReady);
+
+        $("presentationMessage").classList.toggle("hidden", isStageReady);
+
+        // Main display
+
+        $("timerDisplay").textContent = time;
+
+        $("progressBar").style.width = percentage + "%";
+
+        $("progressText").textContent = Math.floor(percentage) + "%";
+
+        // Stage display
+
+        $("presentationTimer").textContent = time;
+
+        $("presentationProgressBar").style.width = percentage + "%";
+
+        $("presentationProgressText").textContent =
+          Math.floor(percentage) + "%";
+
+        // Expired animation
+
+        $("timerDisplay").classList.toggle("expired", expired);
+
+        $("presentationTimer").classList.toggle("expired", expired);
+      }
+
+      // =================================
+      // BUTTON STATE
+      // =================================
+
+      function updateButtons() {
+        let label;
+
+        if (running) {
+          label = "▶ TIMER BERJALAN";
+        } else if (finished) {
+          label = "↻ MULAI ULANG";
+        } else if (remainingTime < totalTime) {
+          label = "▶ LANJUTKAN";
+        } else {
+          label = "▶ MULAI";
+        }
+
+        $("startBtn").textContent = label;
+        $("startBtn").disabled = running;
+      }
+
+      // =================================
+      // TIMER ENGINE
+      // =================================
+
+      function startTimer() {
+        if (routeClientCommand("startTimer")) return;
+        if (running) return;
+
+        if (finished || remainingTime <= 0) {
+          resetTimer();
+        }
+
+        initializeAudio();
+
+        running = true;
+        finished = false;
+
+        endTime = Date.now() + remainingTime * 1000;
+
+        setStatus("BERJALAN", "Perlombaan sedang berlangsung");
+
+        updateDisplay();
+        updateButtons();
+
+        timerInterval = setInterval(tickTimer, 100);
+        broadcastState();
+      }
+
+      function tickTimer() {
+        if (!running || endTime === null) return;
+
+        remainingTime = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+
+        updateDisplay();
+
+        if (remainingTime <= 0) {
+          finishTimer();
+        }
+      }
+
+      function pauseTimer() {
+        if (routeClientCommand("pauseTimer")) return;
+        if (!running) return;
+
+        remainingTime = Math.max(0, Math.ceil((endTime - Date.now()) / 1000));
+
+        clearInterval(timerInterval);
+
+        timerInterval = null;
+        endTime = null;
+
+        running = false;
+
+        if (remainingTime <= 0) {
+          finishTimer();
+          return;
+        }
+
+        setStatus("JEDA", "Timer dihentikan sementara");
+
+        updateDisplay();
+        updateButtons();
+        broadcastState();
+      }
+
+      function resetTimer() {
+        if (routeClientCommand("resetTimer")) return;
+        stopAlarm(true);
+        clearInterval(timerInterval);
+
+        timerInterval = null;
+        endTime = null;
+
+        running = false;
+        finished = false;
+
+        remainingTime = totalTime;
+
+        setStatus("SIAP", "Siap memulai perlombaan");
+
+        updateDisplay();
+        updateButtons();
+        broadcastState();
+      }
+
+      function finishTimer() {
+        clearInterval(timerInterval);
+
+        timerInterval = null;
+        endTime = null;
+
+        running = false;
+        finished = true;
+
+        remainingTime = 0;
+
+        setStatus("SELESAI", "Waktu perlombaan telah habis!");
+
+        alarmActive = soundEnabled;
+        if (alarmInterval) clearInterval(alarmInterval);
+        if (alarmActive) {
+          playAlarm();
+          alarmInterval = setInterval(playAlarm, 1200);
+        }
+
+        updateDisplay();
+        updateButtons();
+        broadcastState();
+      }
+
+      // =================================
+      // CATEGORY SYSTEM
+      // =================================
+
+      function switchCategory(index) {
+        if (routeClientCommand("switchCategory", { index })) return;
+        if (index < 0 || index >= categories.length) return;
+
+        if (index === currentCategory) return;
+
+        if (running) {
+          const confirmation = confirm(
+            "Timer sedang berjalan.\n\n" +
+              "Pindah kategori akan menghentikan dan mereset timer.\n\n" +
+              "Lanjutkan?",
+          );
+
+          if (!confirmation) return;
+        }
+
+        currentCategory = index;
+
+        totalTime = categories[index].duration;
+
+        updateCategory();
+        syncSettings();
+        resetTimer();
+        broadcastState();
+      }
+
+      function updateCategory() {
+        const category = categories[currentCategory];
+
+        const durationText = getDurationText(category.duration);
+
+        // Main screen
+
+        $("categoryName").textContent = category.name;
+        $("categoryDetail").textContent = category.detail || "";
+        $("durationLabel").textContent = "Alokasi waktu: " + durationText;
+
+        // Stage screen
+        $("eventTitleDisplay").textContent = eventTitle;
+        $("presentationCategory").textContent = category.name;
+        $("presentationDetail").textContent = category.detail || "";
+
+        $("presentationDuration").textContent =
+          "Alokasi waktu: " + durationText;
+
+        // Settings selection
+
+        $("settingCategory").value = currentCategory;
+
+        // Category cards
+
+        categories.forEach((item, index) => {
+          const card = $("cat" + index);
+
+          card.classList.toggle("active-category", currentCategory === index);
+
+          card.querySelector("div span:last-child").textContent = formatTime(
+            item.duration,
+          );
+
+          card.querySelector(".category-title").textContent = item.name;
+          card.querySelector("p:last-child").textContent =
+            "Alokasi waktu " + getDurationText(item.duration);
+        });
+        Array.from($("settingCategory").options).forEach((option, index) => {
+          if (categories[index]) option.textContent = categories[index].name;
+        });
+        if ($("eventTitleDisplay")) $("eventTitleDisplay").textContent = eventTitle;
+      }
+
+      // =================================
+      // SETTINGS
+      // =================================
+
+      function syncSettings() {
+        const duration = categories[currentCategory].duration;
+
+        $("minutesInput").value = Math.floor(duration / 60);
+
+        $("secondsInput").value = duration % 60;
+      }
+
+      function syncSettingCategory() {
+        const index = Number($("settingCategory").value);
+        if (routeClientCommand("switchCategory", { index })) return;
+
+        if (index !== currentCategory) {
+          switchCategory(index);
+        }
+
+        $("settingCategory").value = currentCategory;
+
+        syncSettings();
+      }
+
+      function saveDuration() {
+        const requestedIndex = Number($("settingCategory").value);
+        if (routeClientCommand("saveDuration", {
+          index: requestedIndex,
+          minutes: Number($("minutesInput").value),
+          seconds: Number($("secondsInput").value),
+        })) return;
+        if (running) {
+          alert("Jeda timer terlebih dahulu sebelum mengubah durasi.");
+          return;
+        }
+
+        const minutes = Number($("minutesInput").value);
+        const seconds = Number($("secondsInput").value);
+
+        if (
+          !Number.isInteger(minutes) ||
+          !Number.isInteger(seconds) ||
+          minutes < 0 ||
+          minutes > 180 ||
+          seconds < 0 ||
+          seconds > 59 ||
+          minutes * 60 + seconds <= 0
+        ) {
+          alert("Masukkan durasi yang valid.");
+          return;
+        }
+
+        const duration = minutes * 60 + seconds;
+
+        categories[currentCategory].duration = duration;
+
+        totalTime = duration;
+
+        updateCategory();
+        resetTimer();
+        persistSessionTemplate();
+        broadcastState();
+
+        alert("Pengaturan waktu berhasil disimpan.");
+      }
+
+      // =================================
+      // PRESENTATION MODE
+      // =================================
+
+      async function togglePresentation() {
+        if (routeClientCommand("togglePresentation")) return;
+        if (presentationMode) {
+          exitPresentation();
+          return;
+        }
+
+        presentationMode = true;
+
+        document.body.classList.add("presentation-mode");
+
+        updateDisplay();
+        broadcastState();
+
+        // Attempt native fullscreen.
+
+        try {
+          if (!document.fullscreenElement) {
+            await document.documentElement.requestFullscreen();
+          }
+        } catch (error) {
+          console.warn("Fullscreen tidak tersedia:", error);
+        }
+      }
+
+      function exitPresentation() {
+        if (routeClientCommand("exitPresentation")) return;
+        presentationMode = false;
+
+        document.body.classList.remove("presentation-mode");
+
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+        broadcastState();
+      }
+
+      document.addEventListener("fullscreenchange", () => {
+        if (!document.fullscreenElement && presentationMode) {
+          presentationMode = false;
+          document.body.classList.remove("presentation-mode");
+          broadcastState();
+        }
+      });
+
+      // =================================
+      // KEYBOARD SHORTCUTS
+      // =================================
+
+      document.addEventListener("keydown", (event) => {
+        const target = event.target;
+
+        const isInput =
+          target.matches("input, select, textarea") || target.isContentEditable;
+
+        if (event.key === "Escape") {
+          if (presentationMode) {
+            exitPresentation();
+          }
+
+          return;
+        }
+
+        if (isInput) return;
+
+        // Start / Pause
+
+        if (event.code === "Space") {
+          event.preventDefault();
+
+          if (running) {
+            pauseTimer();
+          } else {
+            startTimer();
+          }
+        }
+
+        // Reset
+
+        if (event.key.toLowerCase() === "r") {
+          resetTimer();
+        }
+
+        // Switch categories
+
+        if (["1", "2", "3", "4"].includes(event.key)) {
+          switchCategory(Number(event.key) - 1);
+        }
+
+        // Presentation mode
+
+        if (event.key.toLowerCase() === "f") {
+          togglePresentation();
+        }
+      });
+
+      // =================================
+      // INITIALIZATION
+      // =================================
+
+      function initializeApp() {
+        restoreSessionTemplate();
+        updateCategory();
+        syncSettings();
+        syncTemplateInputs();
+        updateDisplay();
+        updateButtons();
+        updateRemotePanel();
+      }
+
+      initializeApp();
+
+      // Any deliberate click/tap on the host computer silences an active alarm.
+      document.addEventListener("pointerdown", () => {
+        if (connectionMode !== "client" && alarmActive) stopAlarm();
+      });
+
+      // Periodic snapshots keep the remote display aligned with the host clock.
+      setInterval(() => {
+        if (connectionMode === "host") broadcastState();
+      }, 500);
+    </script>
+  </body>
+</html>
