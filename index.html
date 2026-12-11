@@ -223,7 +223,7 @@
           </h1>
           <p class="text-sm text-slate-400 mt-3 max-w-2xl mx-auto">
             Gunakan satu browser sebagai pengendali sesi, lalu hubungkan browser
-            lain dengan ID. Tampilan timer tetap sama di kedua perangkat.
+            lain dengan ID. Server menampilkan timer, sedangkan client memakai dashboard remote.
           </p>
         </div>
 
@@ -990,6 +990,10 @@
       let connectionMode = "local";
       let peer = null;
       let remoteConnection = null;
+      let clientReconnectTimer = null;
+      let clientAutoReconnect = true;
+      const REMOTE_PEER_ID_KEY = "competitionTimer.lastRemotePeerId.v1";
+      const APPROVED_REMOTE_CLIENTS_KEY = "competitionTimer.approvedRemoteClients.v1";
       const remoteConnections = new Set();
       let applyingRemoteState = false;
       let lastRemoteTemplateSignature = null;
@@ -1195,7 +1199,7 @@
           connectionMode === "host" && peer?.id
             ? `Server aktif. Bagikan ID ${peer.id} kepada perangkat client.`
             : connectionMode === "client"
-              ? "Mode client aktif. Masukkan ID server untuk menghubungkan ulang."
+              ? "ID server terakhir tetap tersimpan. Tekan hubungkan untuk mencoba lagi."
               : "Pilih salah satu mode untuk memulai.",
         );
       }
@@ -1257,6 +1261,8 @@
 
       function disconnectClient() {
         if (connectionMode !== "client") return;
+        clientAutoReconnect = false;
+        clearTimeout(clientReconnectTimer); clientReconnectTimer = null;
         if (remoteConnection) { try { remoteConnection.close(); } catch (_) {} remoteConnection = null; }
         if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
         connectionMode = "local";
@@ -1264,6 +1270,37 @@
         document.body.classList.remove("remote-client", "presentation-mode");
         setRemoteStatus("Koneksi client diputus. Sesi server tetap berjalan.", false);
         openConnectionGate();
+      }
+
+      function getRemoteClientToken() {
+        try {
+          let token = localStorage.getItem("competitionTimer.remoteClientToken.v1");
+          if (!token) {
+            token = typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+            localStorage.setItem("competitionTimer.remoteClientToken.v1", token);
+          }
+          return token;
+        } catch (_) { return ""; }
+      }
+
+      function getApprovedRemoteClients() {
+        try { const parsed = JSON.parse(localStorage.getItem(APPROVED_REMOTE_CLIENTS_KEY) || "[]"); return Array.isArray(parsed) ? parsed : []; }
+        catch (_) { return []; }
+      }
+
+      function scheduleClientReconnect() {
+        if (!clientAutoReconnect || connectionMode !== "client" || clientReconnectTimer) return;
+        setGateStatus("Koneksi terputus. Mencoba menyambungkan ulang ke ID terakhir...");
+        clientReconnectTimer = setTimeout(() => {
+          clientReconnectTimer = null;
+          const hostId = safeText($("joinPeerId").value, 120, "");
+          if (!hostId || connectionMode !== "client" || !clientAutoReconnect) return;
+          // Tear down the stale PeerJS objects before creating a fresh attempt.
+          connectionMode = "local";
+          closePeerConnection();
+          connectionMode = "client";
+          connectToHost(hostId);
+        }, 2500);
       }
 
       function startHostMode() {
@@ -1297,12 +1334,19 @@
           broadcastState();
         });
         peer.on("connection", (conn) => {
-          const approved = window.confirm(
+          const clientToken = safeText(conn.metadata?.clientToken, 160, "");
+          const approvedClients = getApprovedRemoteClients();
+          const alreadyApproved = Boolean(clientToken && approvedClients.includes(clientToken));
+          const approved = alreadyApproved || window.confirm(
             "Ada perangkat yang meminta bergabung ke sesi timer. Izinkan koneksi ini?",
           );
           if (!approved) {
             conn.close();
             return;
+          }
+          if (clientToken && !alreadyApproved) {
+            try { localStorage.setItem(APPROVED_REMOTE_CLIENTS_KEY, JSON.stringify([...approvedClients, clientToken])); }
+            catch (_) { console.warn("Persetujuan client tidak dapat disimpan di browser ini."); }
           }
           remoteConnections.add(conn);
           conn.on("open", () => {
@@ -1351,6 +1395,7 @@
 
       function joinHostMode() {
         initializeAudio();
+        clientAutoReconnect = true;
         lastRemoteTemplateSignature = null;
         lastRemoteSettingsSignature = null;
         if (typeof Peer !== "function") {
@@ -1365,19 +1410,27 @@
           $("joinPeerId").focus();
           return;
         }
+        try { localStorage.setItem(REMOTE_PEER_ID_KEY, hostId); } catch (_) {}
+        clearTimeout(clientReconnectTimer); clientReconnectTimer = null;
+        connectionMode = "local";
         closePeerConnection();
         connectionMode = "client";
         setGateStatus("Menghubungkan ke server...");
         setRemoteStatus("Menghubungkan ke server...", false);
         updateRemotePanel();
 
+        connectToHost(hostId);
+      }
+
+      function connectToHost(hostId) {
         peer = new Peer();
         peer.on("open", () => {
           remoteConnection = peer.connect(hostId, {
             reliable: true,
-            metadata: { client: "Competition Timer" },
+            metadata: { client: "Competition Timer", clientToken: getRemoteClientToken() },
           });
           remoteConnection.on("open", () => {
+            clearTimeout(clientReconnectTimer); clientReconnectTimer = null;
             remoteConnection.send({ type: "request-state" });
             document.body.classList.add("remote-client");
             setRemoteStatus(
@@ -1394,12 +1447,14 @@
               "Koneksi ke server terputus. Buka Kelola Mode / Koneksi untuk menyambungkan ulang.",
               false,
             );
+            scheduleClientReconnect();
           });
           remoteConnection.on("error", (error) => {
             setRemoteStatus(
               "Koneksi client bermasalah: " + (error.message || "jaringan"),
               false,
             );
+            scheduleClientReconnect();
           });
         });
         peer.on("error", (error) => {
@@ -1412,6 +1467,7 @@
           setGateStatus(
             "Tidak dapat terhubung. Pastikan ID server benar dan server sedang aktif.",
           );
+          scheduleClientReconnect();
         });
         peer.on("disconnected", () => {
           setRemoteStatus("Koneksi signaling terputus.", false);
@@ -2266,6 +2322,14 @@
         updateDisplay();
         updateButtons();
         updateRemotePanel();
+        try {
+          const savedPeerId = safeText(localStorage.getItem(REMOTE_PEER_ID_KEY), 120, "");
+          if (savedPeerId) {
+            $("joinPeerId").value = savedPeerId;
+            setGateStatus("ID remote terakhir ditemukan. Menghubungkan otomatis...");
+            setTimeout(() => { if (connectionMode === "local") joinHostMode(); }, 400);
+          }
+        } catch (_) {}
       }
 
       initializeApp();
